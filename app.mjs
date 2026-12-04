@@ -1,12 +1,13 @@
 import { subjects, questions, scheduleSource } from './catalog.mjs';
 import { answerLabel, officialQuestions, pastControls, pastPage } from './past-exams.mjs';
+import { referenceBooks, summaries } from './summaries.mjs';
 import { accuracy, daysUntil, emptyState, koreaDay, loadState, recordAnswer, shuffle, storageKey, studyWeek } from './study-state.mjs';
 
 const main = document.querySelector('#main');
 const theme = document.querySelector('#theme');
 const subjectMap = new Map(subjects.map(subject => [subject.id, subject]));
 const questionMap = new Map(questions.map(question => [question.id, question]));
-const pages = { home: '대시보드', study: '과목별 학습', past: '기출문제', quiz: '문제은행', review: '오답노트' };
+const pages = { home: '대시보드', summary: '요약정리', study: '과목별 학습', past: '기출문제', quiz: '문제은행', review: '오답노트' };
 const reviewQuestions = [...questions, ...officialQuestions];
 const reasons = ['개념 혼동', '조문·용어 암기 부족', '지문을 잘못 읽음', '계산·풀이 실수', '기타'];
 let state;
@@ -43,6 +44,8 @@ const displayMinutes = value => value >= 60 ? `${Math.floor(value / 60)}시간 $
 const shortDate = value => value.slice(5).replace('-', '.');
 const renderSources = subject => (subject.sources ?? []).map(([label, href]) =>
   `<a href="${href}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`).join('');
+const summaryKey = (subjectId, index) => `${subjectId}-${index + 1}`;
+const summaryRoute = (subjectId, index = 0) => `#summary/${subjectId}/${index + 1}`;
 const formatName = question => question.options.length === 2 ? 'OX' : '5지선다';
 const typeName = question => question.type === 'official' ? '공식 기출' : 'AI 생성 연습';
 const route = () => {
@@ -90,7 +93,8 @@ function dashboard() {
   <section class="hero">
     <div class="hero-main"><span class="eyebrow"><i></i> 2027년 제38회 공인중개사</span>
       <h2>오늘 공부할 단원</h2><p>${next ? next.unit + ' · ' + next.name : '입문 단원을 모두 마쳤습니다. 오답을 복습해 보세요.'}</p>
-      <a class="button hero-button" href="${next ? '#study/' + next.id : '#review'}">${next ? '오늘 학습 시작' : '오답 복습'}</a>
+      <div class="actions"><a class="button hero-button" href="${next ? '#study/' + next.id : '#review'}">${next ? '오늘 학습 시작' : '오답 복습'}</a>
+      <a class="button hero-button" href="#summary">요약정리 읽기</a></div>
     </div>
     <div class="exam"><span>1·2차 시험까지</span><strong>${days === 0 ? 'D-Day' : days > 0 ? 'D−' + days : 'D+' + Math.abs(days)}</strong><a href="${scheduleSource}" target="_blank" rel="noopener noreferrer">2027.10.30 (토) · 사전공고 ↗</a></div>
   </section>
@@ -135,6 +139,48 @@ function study(id) {
     ${item.sources ? `<section><h2>법령 출처</h2><div class="sources">${renderSources(item)}</div></section>` : ''}
     <section><h2>기출과 복습 테스트</h2><p>이 단원은 아래 입문 문제로 복습할 수 있습니다. 공식 문제는 <a href="#past">기출문제 메뉴</a>에서 회차별로 풀 수 있습니다.</p>
     <div class="actions"><button class="button" data-action="unit-quiz" data-id="${id}">단원 복습 테스트</button><button class="button secondary" data-action="complete" data-id="${id}" aria-pressed="${!!state.completed[id]}">${state.completed[id] ? '학습 완료 취소' : '학습 완료'}</button></div></section></article>`;
+}
+
+function summaryPage(id, chapter) {
+  const subject = subjectMap.get(id);
+  const order = Number(chapter) - 1;
+  if (!subject) {
+    const resume = subjects.find(item => summaries[item.id].some((_, index) => !state.summaryCompleted[summaryKey(item.id, index)]));
+    const nextIndex = resume && summaries[resume.id].findIndex((_, index) => !state.summaryCompleted[summaryKey(resume.id, index)]);
+    return `${heading('요약정리', '핵심 개념을 이해하고, 사례와 확인 질문으로 한 단원씩 익혀 보세요.',
+      resume ? `<a class="button" href="${summaryRoute(resume.id, nextIndex)}">${resume.short} 요약 시작</a>` : '')}
+    ${[1, 2].map(phase => `<section class="panel study-group"><h2>${phase}차 시험</h2><div class="study-grid">${subjects.filter(item => item.phase === phase).map(item => {
+      const chapters = summaries[item.id];
+      const done = chapters.filter((_, index) => state.summaryCompleted[summaryKey(item.id, index)]).length;
+      return `<article class="course-card summary-card"><span class="tag ${item.color}">${item.short}</span><h3>${item.name}</h3>
+       <ul>${chapters.map((entry, index) => `<li><a href="${summaryRoute(item.id, index)}">${entry.title}</a></li>`).join('')}</ul>
+       <p class="muted">학습 완료 ${done} / ${chapters.length}단원</p></article>`;
+    }).join('')}</div></section>`).join('')}
+    <section class="panel study-group"><h2>참고한 교재 목차</h2><p class="muted">공개 목차에서 단원 구성을 참고했습니다. 요약 본문과 확인 문제는 새로 작성했습니다.</p>
+    <div class="sources">${renderSources({sources: referenceBooks})}</div></section>`;
+  }
+  const entries = summaries[id];
+  const index = Number.isInteger(order) && entries[order] ? order : 0;
+  const item = entries[index];
+  const key = summaryKey(id, index);
+  const marked = !!state.summaryUnderlines[key];
+  const complete = !!state.summaryCompleted[key];
+  return `<p class="back"><a href="#summary">‹ 전체 요약정리</a></p>
+    ${heading(item.title, `${subject.phase}차 · ${subject.name} · ${index + 1} / ${entries.length}단원`)}
+    <div class="summary-layout"><nav class="panel summary-chapters" aria-label="과목 요약 단원"><h2>${subject.short} 단원</h2>
+    ${entries.map((entry, position) => `<a href="${summaryRoute(id, position)}" ${position === index ? 'aria-current="page"' : ''}>${entry.title}${state.summaryCompleted[summaryKey(id, position)] ? '<small>완료</small>' : ''}</a>`).join('')}</nav>
+    <article class="panel lesson summary-lesson">
+      <section><div class="section-heading"><h2>핵심 개념</h2><button class="button secondary" data-action="summary-underline" data-id="${key}" aria-pressed="${marked}">${marked ? '밑줄 해제' : '핵심에 밑줄 표시'}</button></div>
+      <ul class="summary-points ${marked ? 'is-underlined' : ''}">${item.points.map(text => `<li>${text}</li>`).join('')}</ul></section>
+      <section><h2>사례로 이해하기</h2><p>${item.example}</p></section>
+      <section><h2>시험에서 헷갈리는 부분</h2><p>${item.trap}</p></section>
+      <section><h2>스스로 확인하기</h2><p>${item.check}</p><details class="summary-check"><summary>정답과 설명 보기</summary><p>${item.answer}</p></details></section>
+      <section><h2>출처</h2><div class="sources">${renderSources(item)}</div></section>
+      <section class="actions">
+        <button class="button" data-action="summary-complete" data-id="${key}" aria-pressed="${complete}">${complete ? '학습 완료 취소' : '학습 완료'}</button>
+        ${entries[index + 1] ? `<a class="button secondary" href="${summaryRoute(id, index + 1)}">다음 요약</a>` : '<a class="button secondary" href="#summary">다른 과목 요약</a>'}
+        <a href="#past/2026-${{intro:'11',civil:'11',broker:'21',planning:'21',registry:'22',tax:'22'}[id]}">관련 교시 최신 기출</a>
+      </section></article></div>`;
 }
 
 function filteredQuestions() {
@@ -219,7 +265,7 @@ function render(focus = false) {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  main.innerHTML = { home: dashboard, study: () => study(id), past: () => pastPage(id, number, state, heading, subjectMap), quiz, review }[page]();
+  main.innerHTML = { home: dashboard, summary: () => summaryPage(id, number), study: () => study(id), past: () => pastPage(id, number, state, heading, subjectMap), quiz, review }[page]();
   if (page === 'past') pastControls(main, state, save, render);
   if (focus) {
     main.focus({ preventScroll: true });
@@ -249,7 +295,10 @@ main.addEventListener('click', event => {
   const button = event.target.closest('button[data-action]');
   if (!button) return;
   const { action, id } = button.dataset;
-  const toggles = { favorite: state.favorites, underline: state.underlines, complete: state.completed };
+  const toggles = {
+    favorite: state.favorites, underline: state.underlines, complete: state.completed,
+    'summary-complete': state.summaryCompleted, 'summary-underline': state.summaryUnderlines
+  };
   if (Object.hasOwn(toggles, action)) {
     toggles[action][id] = !toggles[action][id];
   } else if (action === 'review-done') {

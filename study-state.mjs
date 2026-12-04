@@ -2,7 +2,10 @@ export const storageKey = 'sangon-study-v1';
 export const examDate = '2027-10-30';
 
 export function emptyState() {
-  return { theme: '', completed: {}, favorites: {}, underlines: {}, attempts: [], reviews: {}, minutes: {}, sessions: [], examDrafts: {} };
+  return {
+    theme: '', completed: {}, favorites: {}, underlines: {}, attempts: [], reviews: {},
+    minutes: {}, sessions: [], examDrafts: {}, summaryCompleted: {}, summaryUnderlines: {}
+  };
 }
 
 export function loadState(storage) {

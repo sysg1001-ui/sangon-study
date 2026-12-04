@@ -8,6 +8,8 @@ const scopes = {
   '22': [['registry', 1, 24], ['tax', 25, 40]]
 };
 const options = ['①', '②', '③', '④', '⑤'];
+const paperViews = { left: '왼쪽 단', right: '오른쪽 단', full: '전체 쪽' };
+const paperZooms = [100, 125, 150, 200];
 const base = 'https://www.q-net.or.kr/cst003.do?boardId=Q004&gId=08&gSite=L&id=cst00302';
 const source = (id, menu) => `${base}&artlSeq=${id}&menuType=${menu}`;
 const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text} ↗</a>`;
@@ -101,6 +103,7 @@ export function pastControls(main, state, save, render) {
     main.querySelector('.page-heading p').textContent = `답안 입력 ${Object.keys(draft.selected).length} / ${book.questions.length}문항`;
   };
   const pagesUrl = new URL(`./exam-assets/${book.id}.json`, import.meta.url);
+  if (book.exam.year === 2026) pagesUrl.searchParams.set('v', '2');
   if (!cache.has(book.id)) {
     if (cache.size >= 3) cache.delete(cache.keys().next().value);
     cache.set(book.id, fetch(pagesUrl).then(response => {
@@ -144,14 +147,27 @@ export function pastControls(main, state, save, render) {
     });
     const draw = () => {
       const page = Math.max(1, Math.min(draft.page, pages.length));
+      const view = draft.paperView ?? 'left';
+      const zoom = draft.paperZoom ?? 100;
       viewer.innerHTML = `<div class="past-pager">
         <button class="button secondary" data-step="-1" ${page === 1 ? 'disabled' : ''}>이전 쪽</button>
-        <label><span class="sr-only">문제지 쪽 선택</span><select>${pages.map((_, index) => `<option value="${index + 1}" ${index + 1 === page ? 'selected' : ''}>${index + 1} / ${pages.length}쪽</option>`).join('')}</select></label>
+        <label><span class="sr-only">문제지 쪽 선택</span><select data-paper-page>${pages.map((_, index) => `<option value="${index + 1}" ${index + 1 === page ? 'selected' : ''}>${index + 1} / ${pages.length}쪽</option>`).join('')}</select></label>
         <button class="button secondary" data-step="1" ${page === pages.length ? 'disabled' : ''}>다음 쪽</button>
-      </div><img class="past-paper" src="data:image/webp;base64,${pages[page - 1]}" alt="${book.title} 기출문제 원본 ${page}쪽">`;
+      </div>
+      <div class="paper-tools">
+        <div class="actions" aria-label="문제지 보기">${Object.entries(paperViews).map(([key, label]) => `<button class="button secondary" data-paper-view="${key}" aria-pressed="${view === key}">${label}</button>`).join('')}</div>
+        <label>확대 <select data-paper-zoom>${paperZooms.map(scale => `<option value="${scale}" ${zoom === scale ? 'selected' : ''}>${scale}%</option>`).join('')}</select></label>
+      </div>
+      <div class="paper-scroll" role="region" aria-label="문제지 이미지 화면" tabindex="0">
+        <div class="paper-frame" data-column="${view}" style="--paper-zoom:${zoom}%">
+          <img class="past-paper" src="data:image/webp;base64,${pages[page - 1]}" alt="${book.title} 기출문제 원본 ${page}쪽 ${paperViews[view]}">
+        </div>
+      </div>
+      ${view === 'full' ? '' : `<button class="button secondary paper-continue" data-paper-continue ${view === 'right' && page === pages.length ? 'disabled' : ''}>${view === 'left' ? '오른쪽 단 보기' : '다음 쪽 왼쪽 단 보기'}</button>`}`;
     };
     const changePage = page => {
       draft.page = page;
+      if (draft.paperView !== 'full') draft.paperView = 'left';
       save();
       draw();
     };
@@ -159,12 +175,32 @@ export function pastControls(main, state, save, render) {
       const step = event.target.closest('[data-step]');
       if (step) {
         changePage(draft.page + Number(step.dataset.step));
-        (viewer.querySelector(`[data-step="${step.dataset.step}"]:enabled`) ?? viewer.querySelector('select')).focus();
+        (viewer.querySelector(`[data-step="${step.dataset.step}"]:enabled`) ?? viewer.querySelector('[data-paper-page]')).focus();
+        return;
       }
+      const selection = event.target.closest('[data-paper-view]');
+      const next = event.target.closest('[data-paper-continue]');
+      if (!selection && !next) return;
+      const view = selection?.dataset.paperView ?? (draft.paperView === 'right' ? 'left' : 'right');
+      if (next && draft.paperView === 'right') draft.page++;
+      draft.paperView = view;
+      save();
+      draw();
+      if (next) viewer.scrollIntoView({ block: 'start' });
+      viewer.querySelector(`[data-paper-view="${view}"]`).focus({ preventScroll: !!next });
     });
     viewer.addEventListener('change', event => {
-      changePage(Number(event.target.value));
-      viewer.querySelector('select').focus();
+      const value = Number(event.target.value);
+      if (event.target.hasAttribute('data-paper-zoom')) {
+        if (!paperZooms.includes(value)) return;
+        draft.paperZoom = value;
+        save();
+        draw();
+        viewer.querySelector('[data-paper-zoom]').focus();
+      } else if (event.target.hasAttribute('data-paper-page')) {
+        changePage(value);
+        viewer.querySelector('[data-paper-page]').focus();
+      }
     });
     draw();
   }).catch(() => {

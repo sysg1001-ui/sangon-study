@@ -1,9 +1,9 @@
 const cachePrefix = `sangon-study:${self.registration.scope}:`;
-const cacheName = cachePrefix + '2';
+const cacheName = cachePrefix + '3';
 const files = [
   './index.html', './styles.css', './app.mjs', './catalog.mjs', './study-state.mjs',
   './manifest.webmanifest', './icon.svg', './icons/app-192.png', './icons/app-512.png',
-  './past-exams.mjs', './past-exam-data.mjs'
+  './past-exams.mjs', './past-exam-data.mjs', './summaries.mjs'
 ];
 const appShell = new URL('./index.html', self.registration.scope).href;
 const assetUrls = new Set(files.map(file => new URL(file, self.registration.scope).href));

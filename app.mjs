@@ -1,6 +1,7 @@
 import { subjects, questions, scheduleSource } from './catalog.mjs';
 import { answerLabel, officialQuestions, pastControls, pastPage } from './past-exams.mjs';
 import { digestSource, referenceBooks, summaries, summaryDigest } from './summaries.mjs?v=6';
+import { readingBooks } from './reading-books.mjs';
 import { summaryGuides, summaryQuestions, summaryTerms } from './summary-practice.mjs';
 import { accuracy, daysUntil, emptyState, koreaDay, loadState, recordAnswer, shuffle, storageKey, studyWeek } from './study-state.mjs';
 
@@ -56,8 +57,8 @@ const typeName = question => ({
   'summary-practice': '요약 확인문제'
 })[question.type] ?? 'AI 생성 연습';
 const route = () => {
-  const [page, unit, number] = location.hash.slice(1).split('/');
-  return [Object.hasOwn(pages, page) ? page : 'home', unit, number];
+  const [page, unit, number, topic] = location.hash.slice(1).split('/');
+  return [Object.hasOwn(pages, page) ? page : 'home', unit, number, topic];
 };
 
 function themeUpdate() {
@@ -173,10 +174,42 @@ function summaryExercise(question) {
   </div>` : ''}`;
 }
 
+const bookRoute = (book, section = 'intro') => `#summary/read/${book}/${section}`;
+
+function readingBookLinks(current) {
+  return Object.entries(readingBooks).map(([id, book]) =>
+    `<a class="button secondary" href="${bookRoute(id)}" ${id === current ? 'aria-current="page"' : ''}>${book.title}</a>`
+  ).join('');
+}
+
+function readingBookPage(bookId, sectionId) {
+  if (!Object.hasOwn(readingBooks, bookId)) return summaryPage();
+  const book = readingBooks[bookId];
+  const section = Object.hasOwn(book.sections, sectionId) ? sectionId : 'intro';
+  const sectionNames = { guide: '읽기 안내', ...Object.fromEntries(subjects.map(item => [item.id, item.short])), appendix: '암기 부록' };
+  const sections = Object.keys(book.sections);
+  const position = sections.indexOf(section);
+  const previous = sections[position - 1];
+  const next = sections[position + 1];
+  return `<p class="back"><a href="#summary">‹ 전체 요약정리</a></p>
+    ${heading(book.title, book.note)}
+    <nav class="digest-nav book-switch" aria-label="학습 교재 선택">${readingBookLinks(bookId)}</nav>
+    <nav class="digest-nav book-subjects" aria-label="교재 과목과 부록">${sections.map(id =>
+      `<a class="button secondary" href="${bookRoute(bookId, id)}" ${id === section ? 'aria-current="page"' : ''}>${sectionNames[id]}</a>`
+    ).join('')}</nav>
+    <p class="muted book-source">첨부 교재의 본문입니다. 법령의 시행일과 세율·기한은 시험에 적용되는 기준을 확인하세요.</p>
+    <article class="panel book-content" aria-label="${sectionNames[section]} 본문">${book.sections[section]}</article>
+    <nav class="actions book-pagination" aria-label="이전·다음 과목">
+      ${previous ? `<a class="button secondary" href="${bookRoute(bookId, previous)}">이전 · ${sectionNames[previous]}</a>` : ''}
+      ${next ? `<a class="button" href="${bookRoute(bookId, next)}">다음 · ${sectionNames[next]}</a>` : '<a class="button secondary" href="#summary">전체 요약정리</a>'}
+    </nav>`;
+}
+
 function summaryDigestPage(id) {
   const subject = subjectMap.get(id) ?? subjects[0];
   return `<p class="back"><a href="#summary">‹ 전체 요약정리</a></p>
-    ${heading(subject.name + ' 핵심요약', subject.phase + '차 시험 · 개념을 읽고 확인문제로 점검해 보세요.')}
+    ${heading(subject.name + ' 핵심요약', subject.phase + '차 시험 · 개념을 읽고 확인문제로 점검해 보세요.',
+      `<a class="button secondary" href="${bookRoute('summary', subject.id)}">전 과목 요약집에서 읽기</a>`)}
     <nav class="digest-nav" aria-label="핵심요약 과목 선택">${subjects.map(item =>
       `<a class="button secondary" href="#summary/digest/${item.id}" ${item.id === subject.id ? 'aria-current="page"' : ''}>${item.short}</a>`
     ).join('')}</nav>
@@ -196,8 +229,9 @@ function summaryDigestPage(id) {
     </section>`;
 }
 
-function summaryPage(id, chapter) {
+function summaryPage(id, chapter, topic) {
   if (id === 'digest') return summaryDigestPage(chapter);
+  if (id === 'read') return readingBookPage(chapter, topic);
   const subject = subjectMap.get(id);
   const order = Number(chapter) - 1;
   if (!subject) {
@@ -205,6 +239,9 @@ function summaryPage(id, chapter) {
     const nextIndex = resume && summaries[resume.id].findIndex((_, index) => !state.summaryCompleted[summaryKey(resume.id, index)]);
     return `${heading('요약정리', '개념을 읽고 예제의 판단 순서를 따라간 뒤, 비슷한 문제를 직접 풀어 보세요.',
       resume ? `<a class="button" href="${summaryRoute(resume.id, nextIndex)}">${resume.short}부터 공부하기</a>` : '')}
+    <section class="panel study-group" aria-labelledby="book-menu-title"><h2 id="book-menu-title">학습 교재</h2>
+      <div class="digest-nav book-switch">${readingBookLinks()}</div>
+    </section>
     <section class="panel study-group" aria-labelledby="digest-title"><h2 id="digest-title">전 과목 핵심요약</h2>
       <div class="digest-nav">${subjects.map(item => `<a class="button secondary" href="#summary/digest/${item.id}">${item.name}</a>`).join('')}</div>
     </section>
@@ -327,13 +364,13 @@ function review() {
 }
 
 function render(focus = false) {
-  const [page, id, number] = route();
+  const [page, id, number, topic] = route();
   document.querySelector('#breadcrumb').innerHTML = `내 공부방 <span aria-hidden="true">/</span> ${pages[page]}`;
   document.querySelectorAll('[data-page]').forEach(link => {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  main.innerHTML = { home: dashboard, summary: () => summaryPage(id, number), study: () => study(id), past: () => pastPage(id, number, state, heading, subjectMap), quiz, review }[page]();
+  main.innerHTML = { home: dashboard, summary: () => summaryPage(id, number, topic), study: () => study(id), past: () => pastPage(id, number, state, heading, subjectMap), quiz, review }[page]();
   if (page === 'past') pastControls(main, state, save, render);
   if (focus) {
     main.focus({ preventScroll: true });

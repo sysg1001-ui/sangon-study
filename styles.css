@@ -181,6 +181,31 @@ mark { background: transparent; color: inherit; text-decoration: underline 3px #
 .digest-check > summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
 .digest-reference { margin-top: 14px; }
 .digest-reference .button { margin-top: 12px; }
+.book-switch { grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); }
+.book-subjects { grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); }
+.book-source { font-size: .9rem; margin-block: 14px; }
+.book-content { width: 100%; max-width: 920px; min-width: 0; line-height: 1.75; overflow-wrap: anywhere; }
+.book-content h2 { font-size: clamp(1.25rem, 2.7vw, 1.7rem); margin-top: 4px; }
+.book-content h3 { font-size: 1.18rem; margin: 28px 0 10px; border-bottom: 1px solid var(--border); padding-bottom: 7px; }
+.book-content h4 { margin: 18px 0 6px; font-size: 1.04rem; }
+.book-content p { margin-block: 8px; }
+.book-content ul, .book-content ol { margin-block: 8px; padding-inline-start: 1.45em; }
+.book-content li + li { margin-top: 4px; }
+.book-content :is(.book-part-tag, .book-tag, .book-meta, .book-small-note) { color: var(--muted); font-size: .9rem; }
+.book-content .book-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 10px; margin-block: 12px; }
+.book-content :is(.book-story, .book-trans, .book-exam, .book-calc, .book-box, .book-card, .book-quote) {
+  margin-block: 10px; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); min-width: 0;
+}
+.book-content :is(.book-exam, .book-calc) { border-inline-start: 3px solid var(--accent); background: var(--accent-soft); }
+.book-content .book-grid-2 > .book-card { margin-block: 0; }
+.book-content :is(.book-story-label, .book-trans-title, .book-exam-title, .book-calc-title, .book-card-title, .book-box-title, .book-cover-how-title) { font-weight: 750; color: var(--accent-strong); }
+.book-content :is(.book-formula, .book-hl, .book-em, .book-red) { font-weight: 720; }
+.book-table-wrap { overflow-x: auto; max-width: 100%; margin-block: 14px; border: 1px solid var(--border); border-radius: 8px; }
+.book-table-wrap table { border-collapse: collapse; width: 100%; min-width: 33rem; text-align: left; }
+.book-table-wrap :is(th, td) { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.book-table-wrap th { background: var(--accent-soft); }
+.book-table-wrap tbody tr:last-child td { border-bottom: 0; }
+.book-pagination { max-width: 920px; margin-top: 15px; }
 .summary-layout { display: grid; grid-template-columns: minmax(175px, .65fr) minmax(0, 2fr); gap: 15px; align-items: start; }
 .summary-chapters h2 { margin-bottom: 8px; font-size: 1.05rem; }
 .summary-chapters a { display: flex; justify-content: space-between; gap: 6px; padding: 8px; text-decoration: none; border-radius: 6px; }

@@ -1,6 +1,6 @@
 import { subjects, questions, scheduleSource } from './catalog.mjs';
 import { answerLabel, officialQuestions, pastControls, pastPage } from './past-exams.mjs';
-import { referenceBooks, summaries } from './summaries.mjs';
+import { digestSource, referenceBooks, summaries, summaryDigest } from './summaries.mjs';
 import { summaryGuides, summaryQuestions, summaryTerms } from './summary-practice.mjs';
 import { accuracy, daysUntil, emptyState, koreaDay, loadState, recordAnswer, shuffle, storageKey, studyWeek } from './study-state.mjs';
 
@@ -173,7 +173,31 @@ function summaryExercise(question) {
   </div>` : ''}`;
 }
 
+function summaryDigestPage(id) {
+  const subject = subjectMap.get(id) ?? subjects[0];
+  return `<p class="back"><a href="#summary">‹ 전체 요약정리</a></p>
+    ${heading(subject.name + ' 핵심요약', subject.phase + '차 시험 · 개념을 읽고 확인문제로 점검해 보세요.')}
+    <nav class="digest-nav" aria-label="핵심요약 과목 선택">${subjects.map(item =>
+      `<a class="button secondary" href="#summary/digest/${item.id}" ${item.id === subject.id ? 'aria-current="page"' : ''}>${item.short}</a>`
+    ).join('')}</nav>
+    <div class="digest-topics">${summaryDigest[subject.id].map(([title, points, question, answer, sources = []]) =>
+      `<article class="panel lesson digest-topic">
+        <h2>${title}</h2>
+        <dl class="digest-points">${points.map(([term, text]) => `<div><dt>${term}</dt><dd>${text}</dd></div>`).join('')}</dl>
+        <p class="digest-question"><strong>확인문제</strong> ${question}</p>
+        <details class="summary-check digest-check"><summary>정답과 해설 보기</summary><p>${answer}</p></details>
+        ${sources.length ? `<details class="summary-check digest-check"><summary>관련 법령</summary><div class="sources">${renderSources({sources})}</div></details>` : ''}
+      </article>`
+    ).join('')}</div>
+    <section class="panel study-group digest-reference"><h2>참고 자료</h2>
+      <p class="muted">공개 PDF의 주제를 바탕으로 설명과 연습문제를 새로 작성했습니다. 법령 문제는 시험에서 적용하는 시행일과 관련 조문을 함께 확인하세요.</p>
+      <div class="sources">${renderSources({sources: [digestSource]})}</div>
+      <a class="button secondary" href="${summaryRoute(subject.id)}">단원별 학습과 5지선다 풀기</a>
+    </section>`;
+}
+
 function summaryPage(id, chapter) {
+  if (id === 'digest') return summaryDigestPage(chapter);
   const subject = subjectMap.get(id);
   const order = Number(chapter) - 1;
   if (!subject) {
@@ -181,6 +205,9 @@ function summaryPage(id, chapter) {
     const nextIndex = resume && summaries[resume.id].findIndex((_, index) => !state.summaryCompleted[summaryKey(resume.id, index)]);
     return `${heading('요약정리', '개념을 읽고 예제의 판단 순서를 따라간 뒤, 비슷한 문제를 직접 풀어 보세요.',
       resume ? `<a class="button" href="${summaryRoute(resume.id, nextIndex)}">${resume.short}부터 공부하기</a>` : '')}
+    <section class="panel study-group" aria-labelledby="digest-title"><h2 id="digest-title">전 과목 핵심요약</h2>
+      <div class="digest-nav">${subjects.map(item => `<a class="button secondary" href="#summary/digest/${item.id}">${item.name}</a>`).join('')}</div>
+    </section>
     ${[1, 2].map(phase => `<section class="panel study-group"><h2>${phase}차 시험</h2><div class="study-grid">${subjects.filter(item => item.phase === phase).map(item => {
       const chapters = summaries[item.id];
       const done = chapters.filter((_, index) => state.summaryCompleted[summaryKey(item.id, index)]).length;
@@ -202,6 +229,7 @@ function summaryPage(id, chapter) {
   return `<p class="back"><a href="#summary">‹ 전체 요약정리</a></p>
     ${heading(item.title, `${subject.phase}차 · ${subject.name} · ${index + 1} / ${entries.length}단원`)}
     <div class="summary-layout"><nav class="panel summary-chapters" aria-label="과목 요약 단원"><h2>${subject.short} 단원</h2>
+    <a href="#summary/digest/${id}">과목 핵심요약 보기</a>
     ${entries.map((entry, position) => `<a href="${summaryRoute(id, position)}" ${position === index ? 'aria-current="page"' : ''}>${entry.title}${state.summaryCompleted[summaryKey(id, position)] ? '<small>완료</small>' : ''}</a>`).join('')}</nav>
     <article class="panel lesson summary-lesson">
       <section><h2>처음 보는 용어</h2><dl class="summary-terms">${summaryTerms[id][index].map(([term, meaning]) => `<div><dt>${term}</dt><dd>${meaning}</dd></div>`).join('')}</dl></section>

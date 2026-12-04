@@ -1,5 +1,5 @@
 const cachePrefix = `sangon-study:${self.registration.scope}:`;
-const cacheName = cachePrefix + '5';
+const cacheName = cachePrefix + '6';
 const files = [
   './index.html', './styles.css', './app.mjs', './catalog.mjs', './study-state.mjs',
   './manifest.webmanifest', './icon.svg', './icons/app-192.png', './icons/app-512.png',

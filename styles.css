@@ -167,6 +167,20 @@ mark { background: transparent; color: inherit; text-decoration: underline 3px #
 .paper-continue { margin-top: 10px; }
 .summary-card ul { padding-left: 1.2rem; margin-block: 9px; }
 .summary-card li + li { margin-top: 3px; }
+.digest-nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 8px; margin: 12px 0; }
+.digest-nav .button { min-height: 46px; }
+.digest-nav [aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); }
+.digest-topics { display: grid; gap: 14px; }
+.digest-topic, .digest-reference { max-width: 850px; }
+.digest-points { display: grid; gap: 12px; margin: 12px 0 18px; }
+.digest-points > div { padding: 12px 14px; border-inline-start: 3px solid var(--accent); background: var(--accent-soft); border-radius: 4px; }
+.digest-points dt { font-weight: 750; }
+.digest-points dd { margin: 4px 0 0; line-height: 1.7; overflow-wrap: anywhere; }
+.digest-question strong { display: block; margin-bottom: 3px; }
+.digest-check { margin-top: 8px; }
+.digest-check > summary { min-height: 44px; padding-block: 10px; cursor: pointer; }
+.digest-reference { margin-top: 14px; }
+.digest-reference .button { margin-top: 12px; }
 .summary-layout { display: grid; grid-template-columns: minmax(175px, .65fr) minmax(0, 2fr); gap: 15px; align-items: start; }
 .summary-chapters h2 { margin-bottom: 8px; font-size: 1.05rem; }
 .summary-chapters a { display: flex; justify-content: space-between; gap: 6px; padding: 8px; text-decoration: none; border-radius: 6px; }

@@ -1,0 +1,334 @@
+import { subjects, questions, scheduleSource } from './catalog.mjs';
+import { accuracy, daysUntil, emptyState, koreaDay, loadState, recordAnswer, shuffle, storageKey, studyWeek } from './study-state.mjs';
+
+const main = document.querySelector('#main');
+const theme = document.querySelector('#theme');
+const subjectMap = new Map(subjects.map(subject => [subject.id, subject]));
+const questionMap = new Map(questions.map(question => [question.id, question]));
+const pages = { home: '대시보드', study: '과목별 학습', quiz: '문제은행', review: '오답노트' };
+const reasons = ['개념 혼동', '조문·용어 암기 부족', '지문을 잘못 읽음', '계산·풀이 실수', '기타'];
+let state;
+let filter = { subject: 'all', format: 'all', type: 'all' };
+let session;
+
+function storageAlert() {
+  const alert = document.querySelector('#storage-alert');
+  alert.hidden = false;
+  alert.textContent = '브라우저에 학습 기록을 저장할 수 없습니다. 현재 기록은 이 화면을 닫으면 사라질 수 있습니다.';
+}
+
+try {
+  state = loadState(localStorage);
+} catch {
+  state = emptyState();
+  storageAlert();
+}
+
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    storageAlert();
+  }
+}
+
+const escape = value => String(value).replace(/[&<>"']/g, character => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[character]);
+const completion = item => state.completed[item.id] ? '완료' : '학습 가능';
+const stamp = () => new Date().toISOString();
+const displayMinutes = value => value >= 60 ? `${Math.floor(value / 60)}시간 ${value % 60}분` : `${value}분`;
+const shortDate = value => value.slice(5).replace('-', '.');
+const renderSources = subject => (subject.sources ?? []).map(([label, href]) =>
+  `<a href="${href}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`).join('');
+const formatName = question => question.options.length === 2 ? 'OX' : '5지선다';
+const typeName = question => question.type === 'official' ? '공식 기출' : 'AI 생성 연습';
+const route = () => {
+  const [page, unit] = location.hash.slice(1).split('/');
+  return [Object.hasOwn(pages, page) ? page : 'home', unit];
+};
+
+function themeUpdate() {
+  const dark = state.theme ? state.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  theme.textContent = dark ? '☀' : '☾';
+  theme.setAttribute('aria-label', dark ? '라이트 모드 켜기' : '다크 모드 켜기');
+}
+
+function heading(title, note, action = '') {
+  return `<div class="page-heading"><div><h1>${title}</h1><p>${note}</p></div>${action}</div>`;
+}
+
+function subjectRow(subject) {
+  const done = !!state.completed[subject.id];
+  const score = accuracy(state.attempts.filter(attempt => attempt.subject === subject.id));
+  return `<a class="subject-row" href="#study/${subject.id}">
+    <span class="subject-icon ${subject.color}" aria-hidden="true">${['◇','§','⌂','▦','▤','%'][subjects.indexOf(subject)]}</span>
+    <span class="subject-name"><strong>${subject.name}</strong><small>${subject.unit}</small></span>
+    <span class="subject-progress"><progress value="${Number(done)}" max="1" aria-label="${subject.name} 진도"></progress><small>${score === null ? completion(subject) : `정답률 ${score}%`}</small></span>
+  </a>`;
+}
+
+function dashboard() {
+  const today = koreaDay();
+  const days = daysUntil();
+  const target = [0, 6].includes(new Date(today).getUTCDay()) ? '180–240' : '120';
+  const week = studyWeek(today);
+  const weekMinutes = week.reduce((total, date) => total + (state.minutes[date] ?? 0), 0);
+  const total = Object.values(state.minutes).reduce((sum, value) => sum + value, 0);
+  const done = subjects.filter(subject => state.completed[subject.id]).length;
+  const pending = questions.filter(question => state.reviews[question.id] && !state.reviews[question.id].done).length;
+  const recent = state.sessions.at(-1);
+  const next = subjects.find(subject => !state.completed[subject.id]);
+  const overall = accuracy(state.attempts);
+  const weakest = subjects.map(subject => ({
+    subject, score: accuracy(state.attempts.filter(attempt => attempt.subject === subject.id))
+  })).filter(item => item.score !== null && item.score < 100).sort((a, b) => a.score - b.score)[0];
+  return `${heading('대시보드', `${today.replaceAll('-', '.')} · 제38회 공인중개사 1·2차 대비`)}
+  <section class="hero">
+    <div class="hero-main"><span class="eyebrow"><i></i> 2027년 제38회 공인중개사</span>
+      <h2>오늘 공부할 단원</h2><p>${next ? next.unit + ' · ' + next.name : '입문 단원을 모두 마쳤습니다. 오답을 복습해 보세요.'}</p>
+      <a class="button hero-button" href="${next ? '#study/' + next.id : '#review'}">${next ? '오늘 학습 시작' : '오답 복습'}</a>
+    </div>
+    <div class="exam"><span>1·2차 시험까지</span><strong>${days === 0 ? 'D-Day' : days > 0 ? 'D−' + days : 'D+' + Math.abs(days)}</strong><a href="${scheduleSource}" target="_blank" rel="noopener noreferrer">2027.10.30 (토) · 사전공고 ↗</a></div>
+  </section>
+  <section class="stats" aria-label="학습 현황">
+    <article class="tile"><span>입문 단원 진도</span><strong>${Math.round(done / subjects.length * 100)}<small>%</small></strong><p>${done} / ${subjects.length}개 단원 완료</p></article>
+    <article class="tile"><span>누적 학습시간</span><strong>${displayMinutes(total)}</strong><p>오늘 ${displayMinutes(state.minutes[today] ?? 0)} / ${target}분</p></article>
+    <article class="tile"><span>전체 정답률</span><strong>${overall === null ? '—' : overall + '<small>%</small>'}</strong><p>${state.attempts.length}회 응답 기준</p></article>
+    <article class="tile"><span>최근 연습 점수</span><strong>${recent ? Math.round(recent.correct / recent.total * 100) + '<small>점</small>' : '—'}</strong><p>${recent ? `${recent.total}문항 중 ${recent.correct}문항 정답` : '완료한 문제 세트 없음'}</p></article>
+  </section>
+  <div class="dashboard-grid">
+    <section class="panel"><div class="section-heading"><h2>과목별 학습</h2><a href="#study">전체 과목</a></div>
+      ${[1,2].map(phase => `<div class="subject-group"><h3>${phase}차 시험</h3>${subjects.filter(item => item.phase === phase).map(subjectRow).join('')}</div>`).join('')}
+    </section>
+    <div class="dashboard-side">
+      <section class="panel"><div class="section-heading"><h2>이번 주 학습</h2><span>${shortDate(week[0])}–${shortDate(week[6])}</span></div>
+        <p class="week-value"><strong>${displayMinutes(weekMinutes)}</strong> / 16–18시간</p>
+        <progress value="${Math.min(weekMinutes, 960)}" max="960" aria-label="주간 최소 학습 목표 진행률"></progress>
+        <form id="minutes-form" class="minutes"><label for="minutes">오늘 공부한 시간 추가</label><div><input id="minutes" name="minutes" type="number" min="1" max="1440" required placeholder="분"><button class="button" type="submit">기록</button></div></form>
+        <p id="minutes-feedback" class="muted" role="status"></p>
+      </section>
+      <section class="panel"><div class="section-heading"><h2>복습할 오답</h2><a href="#review">오답노트</a></div>
+        <p class="review-count"><strong>${pending}</strong>문제</p>
+        <p class="muted">${weakest ? `취약 과목 · ${weakest.subject.short} 정답률 ${weakest.score}%` : '오답이 쌓이면 정답률이 낮은 과목을 표시합니다.'}</p>
+      </section>
+    </div>
+  </div>`;
+}
+
+function study(id) {
+  const item = subjectMap.get(id);
+  if (!item) return `${heading('과목별 학습', '1·2차 과목의 입문 단원에서 기초 개념을 공부하세요.')}
+    ${[1,2].map(phase => `<section class="panel study-group"><h2>${phase}차 시험</h2><div class="study-grid">${subjects.filter(subject => subject.phase === phase).map(subject => `<article class="course-card">
+      <div class="tag ${subject.color}">${subject.short}</div><h3>${subject.name}</h3><p>${subject.unit}</p><div class="card-foot"><span>${completion(subject)}${state.favorites[subject.id] ? ' · 즐겨찾기' : ''}</span><a href="#study/${subject.id}">단원 열기</a></div>
+    </article>`).join('')}</div></section>`).join('')}`;
+  const fields = [['학습 목표', 'goal'], ['핵심 개념', 'concept'], ['쉬운 용어 풀이', 'term'], ['실생활 사례', 'example'], ['핵심 암기사항', 'memory'], ['연습할 유형', 'pattern'], ['틀리기 쉬운 함정', 'trap'], ['단원 요약', 'summary']];
+  return `<p class="back"><a href="#study">‹ 전체 과목</a></p>
+    ${heading(item.unit, `${item.phase}차 · ${item.name} · 난이도 ${item.level} · 중요도 ${item.weight}`, `<button class="button secondary" data-action="favorite" data-id="${id}" aria-pressed="${!!state.favorites[id]}">${state.favorites[id] ? '★' : '☆'} 즐겨찾기</button>`)}
+    <article class="panel lesson">${fields.map(([title, key]) => `<section><h2>${title}</h2>
+      <p>${key === 'summary' && state.underlines[id] ? `<mark>${item[key]}</mark>` : item[key]}</p>
+      ${key === 'summary' ? `<button class="button secondary" data-action="underline" data-id="${id}" aria-pressed="${!!state.underlines[id]}">${state.underlines[id] ? '밑줄 해제' : '요약에 밑줄 표시'}</button>` : ''}
+    </section>`).join('')}
+    ${item.sources ? `<section><h2>법령 출처</h2><div class="sources">${renderSources(item)}</div></section>` : ''}
+    <section><h2>기출과 복습 테스트</h2><p>이 단원의 공식 기출은 아직 등록되지 않았습니다. AI 생성 입문 문제로 개념을 점검할 수 있습니다.</p>
+    <div class="actions"><button class="button" data-action="unit-quiz" data-id="${id}">단원 복습 테스트</button><button class="button secondary" data-action="complete" data-id="${id}" aria-pressed="${!!state.completed[id]}">${state.completed[id] ? '학습 완료 취소' : '학습 완료'}</button></div></section></article>`;
+}
+
+function filteredQuestions() {
+  return questions.filter(question =>
+    (filter.subject === 'all' || question.subject === filter.subject) &&
+    (filter.type === 'all' || question.type === filter.type) &&
+    (filter.format === 'all' || question.options.length === Number(filter.format)));
+}
+
+function select(name, label, options) {
+  return `<label>${label}<select name="${name}">${options.map(([value, text]) => `<option value="${value}" ${filter[name] === value ? 'selected' : ''}>${text}</option>`).join('')}</select></label>`;
+}
+
+function quiz() {
+  if (session) return quizSession();
+  const filtered = filteredQuestions();
+  return `${heading('문제은행', '과목별 문제를 풀고, 정답과 해설을 바로 확인하세요.')}
+    <section class="panel">
+      <form id="filters" class="filters">${select('subject', '과목', [['all','전체 과목'], ...subjects.map(item => [item.id, item.name])])}
+      ${select('type', '문제 출처', [['all','전체'],['official','공식 기출'],['practice','AI 생성 연습']])}
+      ${select('format', '문항 형식', [['all','전체'],['5','5지선다'],['2','OX']])}</form>
+      <div class="quiz-tools"><span>조건에 맞는 문제 <strong>${filtered.length}개</strong></span><div class="actions">
+      <button class="button secondary" data-action="print" ${filtered.length ? '' : 'disabled'}>A4 시험지, 최대 16문항</button>
+      <button class="button" data-action="start" ${filtered.length ? '' : 'disabled'}>무작위 ${Math.min(16, filtered.length)}문항 풀기</button>
+      </div></div>
+    </section>
+    <section class="panel question-bank"><h2>문제 목록</h2>
+      ${filtered.length ? filtered.map(question => `<div class="bank-row"><div><span class="muted">${subjectMap.get(question.subject).short} · ${typeName(question)} · ${formatName(question)} · ${question.difficulty}</span><p>${question.prompt}</p></div><button class="button secondary" data-action="single" data-id="${question.id}">풀기</button></div>`).join('') : '<p class="empty">이 조건에 등록된 문제가 없습니다.</p>'}
+    </section>`;
+}
+
+function start(items, title) {
+  if (!items.length) return;
+  session = { items, title, index: 0, responses: [], finished: false };
+  if (route()[0] === 'quiz') render(true);
+  else location.hash = 'quiz';
+}
+
+function quizSession() {
+  if (session.finished) {
+    const count = session.responses.filter(response => response.correct).length;
+    return `${heading('연습 결과', session.title)}<section class="panel result">
+      <h2>${count} / ${session.items.length}문항 정답</h2><p>${Math.round(count / session.items.length * 100)}점 · 오답은 자동으로 오답노트에 저장했습니다.</p>
+      <div class="actions"><button class="button" data-action="exit-quiz">문제은행으로</button><a class="button secondary" href="#review">오답노트 열기</a></div></section>`;
+  }
+  const question = session.items[session.index];
+  const item = subjectMap.get(question.subject);
+  const response = session.responses[session.index];
+  return `${heading(session.title, `${session.index + 1} / ${session.items.length}문항`, '<button class="button secondary" data-action="exit-quiz">문제은행으로</button>')}
+    <section class="panel question"><progress value="${session.index + 1}" max="${session.items.length}" aria-label="문제 풀이 진행률"></progress>
+      <p class="muted">${item.name} · ${typeName(question)} · ${question.difficulty}</p>
+      <h2>${question.prompt}</h2>
+      <form id="answer-form"><fieldset ${response ? 'disabled' : ''}><legend class="sr-only">정답 선택</legend>
+      ${question.options.map((option, index) => `<label class="option ${response && index === question.answer ? 'correct' : ''} ${response && index === response.selected && !response.correct ? 'incorrect' : ''}">
+      <input type="radio" name="answer" value="${index}" ${response?.selected === index ? 'checked' : ''} required><span>${option}</span></label>`).join('')}
+      </fieldset>${response ? '' : '<button class="button" type="submit">채점하기</button>'}</form>
+      ${response ? `<div class="feedback" role="status" tabindex="-1"><strong>${response.correct ? '정답입니다' : '오답입니다'} · 정답 ${question.options[question.answer]}</strong><p>${question.explanation}</p><div class="sources">${renderSources(item)}</div></div>
+      <button class="button" data-action="next">${session.index + 1 === session.items.length ? '결과 보기' : '다음 문제'}</button>` : ''}
+    </section>`;
+}
+
+function review() {
+  const rows = questions.filter(question => state.reviews[question.id])
+    .sort((a, b) => Number(state.reviews[a.id].done) - Number(state.reviews[b.id].done) || state.reviews[b.id].at.localeCompare(state.reviews[a.id].at));
+  const pending = rows.filter(question => !state.reviews[question.id].done);
+  return `${heading('오답노트', `복습할 문제 ${pending.length}개 · 총 오답 ${rows.length}개`, `<button class="button" data-action="repeat" ${pending.length ? '' : 'disabled'}>오답 다시 풀기</button>`)}
+    <div class="review-list">${rows.length ? rows.map(question => {
+      const entry = state.reviews[question.id];
+      const item = subjectMap.get(question.subject);
+      return `<article class="panel"><div class="section-heading"><span class="tag ${item.color}">${item.short} · ${typeName(question)}</span><span class="muted">${entry.done ? '복습 완료' : '복습 대기'} · 오답 ${entry.count}회</span></div>
+      <h2>${question.prompt}</h2><p class="muted">내 답 ${question.options[entry.selected] ?? '—'} · 정답 ${question.options[question.answer]}</p>
+      <p>${question.explanation}</p>
+      <div class="review-controls"><label>오답 원인 <select data-reason="${question.id}"><option value="">선택하기</option>${reasons.map(reason => `<option ${entry.reason === reason ? 'selected' : ''}>${reason}</option>`).join('')}</select></label>
+      <a href="#study/${item.id}">관련 이론</a><button class="button secondary" data-action="review-done" data-id="${question.id}">${entry.done ? '복습 대기로' : '복습 완료'}</button></div></article>`;
+    }).join('') : '<section class="panel empty"><h2>기록된 오답이 없습니다</h2><p>문제를 풀면 틀린 문항과 해설이 여기에 쌓입니다.</p><a class="button" href="#quiz">문제은행 열기</a></section>'}</div>`;
+}
+
+function render(focus = false) {
+  const [page, id] = route();
+  document.querySelector('#breadcrumb').innerHTML = `내 공부방 <span aria-hidden="true">/</span> ${pages[page]}`;
+  document.querySelectorAll('[data-page]').forEach(link => {
+    if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  main.innerHTML = { home: dashboard, study: () => study(id), quiz, review }[page]();
+  if (focus) {
+    main.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+}
+
+function printPaper(items) {
+  document.querySelector('#print-paper')?.remove();
+  const paper = document.createElement('article');
+  paper.id = 'print-paper';
+  paper.innerHTML = `<h1>상곤 공인중개사 시험 · 연습 시험지</h1><p>이름 __________________ &nbsp; 날짜 __________________</p>
+    <ol>${items.map(question => `<li><small>${subjectMap.get(question.subject).short} · ${typeName(question)}</small><p>${question.prompt}</p>
+    <ol>${question.options.map(option => `<li>${option}</li>`).join('')}</ol></li>`).join('')}</ol>
+    <section class="answer-sheet"><h2>정답표</h2><ol>${items.map(question => `<li>${question.answer + 1}번 · ${question.options[question.answer]}</li>`).join('')}</ol></section>`;
+  document.body.append(paper);
+  window.addEventListener('afterprint', () => paper.remove(), { once: true });
+  window.print();
+}
+
+theme.addEventListener('click', () => {
+  state.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  themeUpdate();
+  save();
+});
+main.addEventListener('click', event => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const { action, id } = button.dataset;
+  const toggles = { favorite: state.favorites, underline: state.underlines, complete: state.completed };
+  if (Object.hasOwn(toggles, action)) {
+    toggles[action][id] = !toggles[action][id];
+  } else if (action === 'review-done') {
+    state.reviews[id].done = !state.reviews[id].done;
+  } else if (action === 'start') {
+    start(shuffle(filteredQuestions()).slice(0, 16), '무작위 문제 풀이');
+    return;
+  } else if (action === 'single') {
+    start([questionMap.get(id)], '개별 문제 풀이');
+    return;
+  } else if (action === 'unit-quiz') {
+    start(questions.filter(question => question.subject === id), subjectMap.get(id).unit + ' 복습');
+    return;
+  } else if (action === 'repeat') {
+    start(questions.filter(question => state.reviews[question.id] && !state.reviews[question.id].done), '오답 복습');
+    return;
+  } else if (action === 'print') {
+    printPaper(filteredQuestions().slice(0, 16));
+    return;
+  } else if (action === 'exit-quiz') {
+    session = undefined;
+  } else if (action === 'next') {
+    if (session.index + 1 < session.items.length) {
+      session.index++;
+    } else {
+      session.finished = true;
+      state.sessions.push({ at: stamp(), total: session.items.length, correct: session.responses.filter(response => response.correct).length });
+    }
+    save();
+    render(true);
+    return;
+  }
+  save();
+  render();
+  main.querySelector(`[data-action="${escape(action)}"][data-id="${escape(id ?? '')}"]`)?.focus();
+});
+main.addEventListener('change', event => {
+  const select = event.target;
+  if (select.form?.id === 'filters') {
+    filter[select.name] = select.value;
+    render();
+    document.querySelector(`#filters select[name="${select.name}"]`).focus();
+  } else if (select.dataset.reason) {
+    state.reviews[select.dataset.reason].reason = select.value;
+    save();
+  }
+});
+main.addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.target;
+  const data = new FormData(form);
+  if (form.id === 'minutes-form') {
+    const value = Number(data.get('minutes'));
+    const today = koreaDay();
+    const total = (state.minutes[today] ?? 0) + value;
+    if (!Number.isInteger(value) || value < 1 || total > 1440) {
+      document.querySelector('#minutes-feedback').textContent = '하루 기록은 1분부터 총 1,440분까지 입력할 수 있습니다.';
+      return;
+    }
+    state.minutes[today] = total;
+    save();
+    render();
+    document.querySelector('#minutes-feedback').textContent = `${value}분을 추가했습니다.`;
+    document.querySelector('#minutes').focus();
+  } else if (form.id === 'answer-form' && !session.responses[session.index]) {
+    const selected = Number(data.get('answer'));
+    const question = session.items[session.index];
+    const correct = recordAnswer(state, question, selected);
+    session.responses.push({ selected, correct });
+    save();
+    render();
+    main.querySelector('.feedback').focus();
+  }
+});
+document.querySelector('.skip').addEventListener('click', event => {
+  event.preventDefault();
+  main.focus();
+});
+addEventListener('hashchange', () => render(true));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeUpdate);
+themeUpdate();
+render();
+if ('serviceWorker' in navigator && isSecureContext) {
+  navigator.serviceWorker.register('./sw.js').catch(error => console.warn('오프라인 설정을 시작하지 못했습니다.', error));
+}

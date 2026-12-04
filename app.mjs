@@ -1,6 +1,7 @@
 import { subjects, questions, scheduleSource } from './catalog.mjs';
 import { answerLabel, officialQuestions, pastControls, pastPage } from './past-exams.mjs';
 import { referenceBooks, summaries } from './summaries.mjs';
+import { summaryGuides, summaryQuestions, summaryTerms } from './summary-practice.mjs';
 import { accuracy, daysUntil, emptyState, koreaDay, loadState, recordAnswer, shuffle, storageKey, studyWeek } from './study-state.mjs';
 
 const main = document.querySelector('#main');
@@ -8,7 +9,10 @@ const theme = document.querySelector('#theme');
 const subjectMap = new Map(subjects.map(subject => [subject.id, subject]));
 const questionMap = new Map(questions.map(question => [question.id, question]));
 const pages = { home: '대시보드', summary: '요약정리', study: '과목별 학습', past: '기출문제', quiz: '문제은행', review: '오답노트' };
-const reviewQuestions = [...questions, ...officialQuestions];
+const practiceQuestions = [...questions, ...summaryQuestions];
+const reviewQuestions = [...practiceQuestions, ...officialQuestions];
+const summaryQuestionMap = new Map(summaryQuestions.map(question => [question.id, question]));
+const summaryRetries = new Set();
 const reasons = ['개념 혼동', '조문·용어 암기 부족', '지문을 잘못 읽음', '계산·풀이 실수', '기타'];
 let state;
 let filter = { subject: 'all', format: 'all', type: 'all' };
@@ -47,7 +51,10 @@ const renderSources = subject => (subject.sources ?? []).map(([label, href]) =>
 const summaryKey = (subjectId, index) => `${subjectId}-${index + 1}`;
 const summaryRoute = (subjectId, index = 0) => `#summary/${subjectId}/${index + 1}`;
 const formatName = question => question.options.length === 2 ? 'OX' : '5지선다';
-const typeName = question => question.type === 'official' ? '공식 기출' : 'AI 생성 연습';
+const typeName = question => ({
+  official: '공식 기출',
+  'summary-practice': '요약 확인문제'
+})[question.type] ?? 'AI 생성 연습';
 const route = () => {
   const [page, unit, number] = location.hash.slice(1).split('/');
   return [Object.hasOwn(pages, page) ? page : 'home', unit, number];
@@ -141,14 +148,39 @@ function study(id) {
     <div class="actions"><button class="button" data-action="unit-quiz" data-id="${id}">단원 복습 테스트</button><button class="button secondary" data-action="complete" data-id="${id}" aria-pressed="${!!state.completed[id]}">${state.completed[id] ? '학습 완료 취소' : '학습 완료'}</button></div></section></article>`;
 }
 
+function answerChoices(question, response) {
+  return question.options.map((option, index) => `<label class="option ${response && index === question.answer ? 'correct' : ''} ${response && index === response.selected && !response.correct ? 'incorrect' : ''}">
+    <input type="radio" name="answer" value="${index}" ${response?.selected === index ? 'checked' : ''} required><span>${option}</span></label>`).join('');
+}
+
+function summaryResponse(question) {
+  return summaryRetries.has(question.id) ? undefined : state.attempts.findLast(attempt => attempt.id === question.id);
+}
+
+function summaryExercise(question) {
+  const response = summaryResponse(question);
+  return `<p class="muted">요약 확인문제 · 5지선다</p>
+  <form id="summary-answer-form" data-id="${question.id}">
+    <fieldset ${response ? 'disabled' : ''}><legend>${question.prompt}</legend>${answerChoices(question, response)}</fieldset>
+    ${response ? '' : '<button class="button" type="submit">정답 확인</button>'}
+  </form>
+  ${response ? `<div class="feedback summary-feedback" tabindex="-1">
+    <strong>${response.correct ? '정답입니다' : '오답입니다'} · ${question.answer + 1}번</strong>
+    ${response.correct ? '' : '<p>오답노트에 저장했습니다. 내가 고른 보기의 해설을 먼저 읽어 보세요.</p>'}
+    <ol class="choice-explanations">${question.feedback.map((text, index) =>
+      `<li><strong>${index === question.answer ? '정답' : '오답'}${index === response.selected ? ' · 내 답' : ''}</strong> ${text}</li>`).join('')}</ol>
+    <button class="button secondary" type="button" data-action="summary-retry" data-id="${question.id}">이 문제 다시 풀기</button>
+  </div>` : ''}`;
+}
+
 function summaryPage(id, chapter) {
   const subject = subjectMap.get(id);
   const order = Number(chapter) - 1;
   if (!subject) {
     const resume = subjects.find(item => summaries[item.id].some((_, index) => !state.summaryCompleted[summaryKey(item.id, index)]));
     const nextIndex = resume && summaries[resume.id].findIndex((_, index) => !state.summaryCompleted[summaryKey(resume.id, index)]);
-    return `${heading('요약정리', '핵심 개념을 이해하고, 사례와 확인 질문으로 한 단원씩 익혀 보세요.',
-      resume ? `<a class="button" href="${summaryRoute(resume.id, nextIndex)}">${resume.short} 요약 시작</a>` : '')}
+    return `${heading('요약정리', '개념을 읽고 예제의 판단 순서를 따라간 뒤, 비슷한 문제를 직접 풀어 보세요.',
+      resume ? `<a class="button" href="${summaryRoute(resume.id, nextIndex)}">${resume.short}부터 공부하기</a>` : '')}
     ${[1, 2].map(phase => `<section class="panel study-group"><h2>${phase}차 시험</h2><div class="study-grid">${subjects.filter(item => item.phase === phase).map(item => {
       const chapters = summaries[item.id];
       const done = chapters.filter((_, index) => state.summaryCompleted[summaryKey(item.id, index)]).length;
@@ -163,6 +195,8 @@ function summaryPage(id, chapter) {
   const index = Number.isInteger(order) && entries[order] ? order : 0;
   const item = entries[index];
   const key = summaryKey(id, index);
+  const guide = summaryGuides[id][index];
+  const question = summaryQuestionMap.get(`summary-${key}`);
   const marked = !!state.summaryUnderlines[key];
   const complete = !!state.summaryCompleted[key];
   return `<p class="back"><a href="#summary">‹ 전체 요약정리</a></p>
@@ -170,11 +204,18 @@ function summaryPage(id, chapter) {
     <div class="summary-layout"><nav class="panel summary-chapters" aria-label="과목 요약 단원"><h2>${subject.short} 단원</h2>
     ${entries.map((entry, position) => `<a href="${summaryRoute(id, position)}" ${position === index ? 'aria-current="page"' : ''}>${entry.title}${state.summaryCompleted[summaryKey(id, position)] ? '<small>완료</small>' : ''}</a>`).join('')}</nav>
     <article class="panel lesson summary-lesson">
+      <section><h2>처음 보는 용어</h2><dl class="summary-terms">${summaryTerms[id][index].map(([term, meaning]) => `<div><dt>${term}</dt><dd>${meaning}</dd></div>`).join('')}</dl></section>
       <section><div class="section-heading"><h2>핵심 개념</h2><button class="button secondary" data-action="summary-underline" data-id="${key}" aria-pressed="${marked}">${marked ? '밑줄 해제' : '핵심에 밑줄 표시'}</button></div>
       <ul class="summary-points ${marked ? 'is-underlined' : ''}">${item.points.map(text => `<li>${text}</li>`).join('')}</ul></section>
       <section><h2>사례로 이해하기</h2><p>${item.example}</p></section>
-      <section><h2>시험에서 헷갈리는 부분</h2><p>${item.trap}</p></section>
-      <section><h2>스스로 확인하기</h2><p>${item.check}</p><details class="summary-check"><summary>정답과 설명 보기</summary><p>${item.answer}</p></details></section>
+      <section class="summary-worked"><h2>예제 따라 풀기</h2>
+        <p class="summary-rule">${guide.rule}</p>
+        <p>${guide.worked.scenario}</p>
+        <ol>${guide.worked.steps.map(step => `<li>${step}</li>`).join('')}</ol>
+        <p class="summary-trap"><strong>시험에서 주의할 점</strong> ${item.trap}</p>
+      </section>
+      <section><h2>개념 확인</h2><p>${item.check}</p><details class="summary-check"><summary>정답과 설명 보기</summary><p>${item.answer}</p></details></section>
+      <section id="summary-exercise"><h2>혼자 풀기</h2><div class="summary-exercise-content">${summaryExercise(question)}</div></section>
       <section><h2>출처</h2><div class="sources">${renderSources(item)}</div></section>
       <section class="actions">
         <button class="button" data-action="summary-complete" data-id="${key}" aria-pressed="${complete}">${complete ? '학습 완료 취소' : '학습 완료'}</button>
@@ -234,8 +275,7 @@ function quizSession() {
       <p class="muted">${item.name} · ${typeName(question)} · ${question.difficulty}</p>
       <h2>${question.prompt}</h2>
       <form id="answer-form"><fieldset ${response ? 'disabled' : ''}><legend class="sr-only">정답 선택</legend>
-      ${question.options.map((option, index) => `<label class="option ${response && index === question.answer ? 'correct' : ''} ${response && index === response.selected && !response.correct ? 'incorrect' : ''}">
-      <input type="radio" name="answer" value="${index}" ${response?.selected === index ? 'checked' : ''} required><span>${option}</span></label>`).join('')}
+      ${answerChoices(question, response)}
       </fieldset>${response ? '' : '<button class="button" type="submit">채점하기</button>'}</form>
       ${response ? `<div class="feedback" role="status" tabindex="-1"><strong>${response.correct ? '정답입니다' : '오답입니다'} · 정답 ${question.options[question.answer]}</strong><p>${question.explanation}</p><div class="sources">${renderSources(item)}</div></div>
       <button class="button" data-action="next">${session.index + 1 === session.items.length ? '결과 보기' : '다음 문제'}</button>` : ''}
@@ -254,7 +294,7 @@ function review() {
       <h2>${question.prompt}</h2><p class="muted">내 답 ${question.options[entry.selected] ?? '—'} · 정답 ${answerLabel(question)}</p>
       ${question.type === 'official' ? `<p><a href="${question.href}">원본 문제지에서 다시 풀기</a></p>` : `<p>${question.explanation}</p>`}
       <div class="review-controls"><label>오답 원인 <select data-reason="${question.id}"><option value="">선택하기</option>${reasons.map(reason => `<option ${entry.reason === reason ? 'selected' : ''}>${reason}</option>`).join('')}</select></label>
-      <a href="#study/${item.id}">관련 이론</a><button class="button secondary" data-action="review-done" data-id="${question.id}">${entry.done ? '복습 대기로' : '복습 완료'}</button></div></article>`;
+      <a href="${question.type === 'summary-practice' ? question.href : '#study/' + item.id}">${question.type === 'summary-practice' ? '관련 요약과 풀이' : '관련 이론'}</a><button class="button secondary" data-action="review-done" data-id="${question.id}">${entry.done ? '복습 대기로' : '복습 완료'}</button></div></article>`;
     }).join('') : '<section class="panel empty"><h2>기록된 오답이 없습니다</h2><p>문제를 풀면 틀린 문항과 해설이 여기에 쌓입니다.</p><a class="button" href="#quiz">문제은행 열기</a></section>'}</div>`;
 }
 
@@ -313,7 +353,13 @@ main.addEventListener('click', event => {
     start(questions.filter(question => question.subject === id), subjectMap.get(id).unit + ' 복습');
     return;
   } else if (action === 'repeat') {
-    start(questions.filter(question => state.reviews[question.id] && !state.reviews[question.id].done), '오답 복습');
+    start(practiceQuestions.filter(question => state.reviews[question.id] && !state.reviews[question.id].done), '오답 복습');
+    return;
+  } else if (action === 'summary-retry') {
+    summaryRetries.add(id);
+    const content = button.closest('.summary-exercise-content');
+    content.innerHTML = summaryExercise(summaryQuestionMap.get(id));
+    content.querySelector('input').focus();
     return;
   } else if (action === 'print') {
     printPaper(filteredQuestions().slice(0, 16));
@@ -363,10 +409,23 @@ main.addEventListener('submit', event => {
     render();
     document.querySelector('#minutes-feedback').textContent = `${value}분을 추가했습니다.`;
     document.querySelector('#minutes').focus();
+  } else if (form.id === 'summary-answer-form') {
+    const question = summaryQuestionMap.get(form.dataset.id);
+    const value = data.get('answer');
+    if (value === null || summaryResponse(question)) return;
+    const selected = Number(value);
+    if (!Number.isInteger(selected) || selected < 0 || selected >= question.options.length) return;
+    recordAnswer(state, question, selected);
+    summaryRetries.delete(question.id);
+    save();
+    const content = form.closest('.summary-exercise-content');
+    content.innerHTML = summaryExercise(question);
+    content.querySelector('.summary-feedback').focus();
   } else if (form.id === 'answer-form' && !session.responses[session.index]) {
     const selected = Number(data.get('answer'));
     const question = session.items[session.index];
     const correct = recordAnswer(state, question, selected);
+    summaryRetries.delete(question.id);
     session.responses.push({ selected, correct });
     save();
     render();

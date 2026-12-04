@@ -1,6 +1,6 @@
 import { subjects, questions, scheduleSource } from './catalog.mjs';
 import { answerLabel, officialQuestions, pastControls, pastPage } from './past-exams.mjs';
-import { digestSource, referenceBooks, summaries, summaryDigest } from './summaries.mjs';
+import { digestSource, referenceBooks, summaries, summaryDigest } from './summaries.mjs?v=6';
 import { summaryGuides, summaryQuestions, summaryTerms } from './summary-practice.mjs';
 import { accuracy, daysUntil, emptyState, koreaDay, loadState, recordAnswer, shuffle, storageKey, studyWeek } from './study-state.mjs';
 

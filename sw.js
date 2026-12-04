@@ -1,8 +1,9 @@
 const cachePrefix = `sangon-study:${self.registration.scope}:`;
-const cacheName = cachePrefix + '1';
+const cacheName = cachePrefix + '2';
 const files = [
   './index.html', './styles.css', './app.mjs', './catalog.mjs', './study-state.mjs',
-  './manifest.webmanifest', './icon.svg', './icons/app-192.png', './icons/app-512.png'
+  './manifest.webmanifest', './icon.svg', './icons/app-192.png', './icons/app-512.png',
+  './past-exams.mjs', './past-exam-data.mjs'
 ];
 const appShell = new URL('./index.html', self.registration.scope).href;
 const assetUrls = new Set(files.map(file => new URL(file, self.registration.scope).href));
@@ -29,5 +30,14 @@ self.addEventListener('fetch', event => {
     event.respondWith(fetch(request).catch(async () => (await caches.open(cacheName)).match(appShell)));
   } else if (assetUrls.has(url.href)) {
     event.respondWith(fetch(request).catch(async () => (await caches.open(cacheName)).match(request)));
+  } else if (url.href.startsWith(new URL('./exam-assets/', self.registration.scope).href)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(cacheName);
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) event.waitUntil(cache.put(request, response.clone()).catch(() => {}));
+      return response;
+    })());
   }
 });

@@ -2,7 +2,7 @@ export const storageKey = 'sangon-study-v1';
 export const examDate = '2027-10-30';
 
 export function emptyState() {
-  return { theme: '', completed: {}, favorites: {}, underlines: {}, attempts: [], reviews: {}, minutes: {}, sessions: [] };
+  return { theme: '', completed: {}, favorites: {}, underlines: {}, attempts: [], reviews: {}, minutes: {}, sessions: [], examDrafts: {} };
 }
 
 export function loadState(storage) {
@@ -23,7 +23,7 @@ export function daysUntil(date) {
 }
 
 export function recordAnswer(state, question, selected, date = new Date()) {
-  const correct = question.answer === selected;
+  const correct = (question.answers ?? [question.answer]).includes(selected);
   state.attempts.push({ id: question.id, subject: question.subject, selected, correct, at: date.toISOString() });
   if (!correct) {
     const previous = state.reviews[question.id];

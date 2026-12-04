@@ -207,6 +207,26 @@ mark { background: transparent; color: inherit; text-decoration: underline 3px #
 .past-answer:focus { outline: 2px solid var(--accent); outline-offset: 3px; }
 .past-answer form > button { margin-top: 8px; }
 .past-answer [data-past-status]:empty { display: none; }
+.past-question { max-width: 930px; }
+.practice-tools > span { color: var(--text); }
+.practice-tools small { display: block; color: var(--muted); }
+.practice-tools label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: .9rem; }
+.practice-stem { white-space: pre-line; font-size: clamp(1.05rem, 2vw, 1.23rem); line-height: 1.65; }
+.practice-original { margin: 8px 0 14px; padding: 9px; border: 1px solid var(--border); border-radius: 7px; }
+.practice-original summary { cursor: pointer; }
+.practice-crop { display: block; color: var(--muted); min-width: 0; }
+.practice-crop[aria-live]:empty { min-height: 1.8em; }
+.practice-crop canvas { display: block; width: 100%; height: auto; background: white; border-radius: 4px; }
+.practice-crop + .practice-crop { margin-top: 6px; }
+.practice-option { min-height: 50px; align-items: start; }
+.practice-option input { flex-shrink: 0; margin-top: .48em; }
+.practice-option-number { font-weight: 740; }
+.practice-option .practice-crop { flex: 1; align-self: center; }
+.practice-option .practice-crop canvas { max-width: 640px; }
+.practice-feedback { margin-top: 13px; }
+.practice-feedback:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.practice-nav { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.practice-nav a:last-child { margin-left: auto; }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip:focus { position: fixed; z-index: 4; top: 6px; left: 6px; background: var(--panel); padding: 7px 10px; }
 #print-paper { display: none; }

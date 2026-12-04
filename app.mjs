@@ -292,7 +292,7 @@ function review() {
       const item = subjectMap.get(question.subject);
       return `<article class="panel"><div class="section-heading"><span class="tag ${item.color}">${item.short} · ${typeName(question)}</span><span class="muted">${entry.done ? '복습 완료' : '복습 대기'} · 오답 ${entry.count}회</span></div>
       <h2>${question.prompt}</h2><p class="muted">내 답 ${question.options[entry.selected] ?? '—'} · 정답 ${answerLabel(question)}</p>
-      ${question.type === 'official' ? `<p><a href="${question.href}">원본 문제지에서 다시 풀기</a></p>` : `<p>${question.explanation}</p>`}
+      ${question.type === 'official' ? `<p><a href="${question.href}">이 기출문제 다시 풀기</a></p>` : `<p>${question.explanation}</p>`}
       <div class="review-controls"><label>오답 원인 <select data-reason="${question.id}"><option value="">선택하기</option>${reasons.map(reason => `<option ${entry.reason === reason ? 'selected' : ''}>${reason}</option>`).join('')}</select></label>
       <a href="${question.type === 'summary-practice' ? question.href : '#study/' + item.id}">${question.type === 'summary-practice' ? '관련 요약과 풀이' : '관련 이론'}</a><button class="button secondary" data-action="review-done" data-id="${question.id}">${entry.done ? '복습 대기로' : '복습 완료'}</button></div></article>`;
     }).join('') : '<section class="panel empty"><h2>기록된 오답이 없습니다</h2><p>문제를 풀면 틀린 문항과 해설이 여기에 쌓입니다.</p><a class="button" href="#quiz">문제은행 열기</a></section>'}</div>`;

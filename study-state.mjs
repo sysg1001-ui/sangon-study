@@ -4,7 +4,7 @@ export const examDate = '2027-10-30';
 export function emptyState() {
   return {
     theme: '', completed: {}, favorites: {}, underlines: {}, attempts: [], reviews: {},
-    minutes: {}, sessions: [], examDrafts: {}, summaryCompleted: {}, summaryUnderlines: {}
+    minutes: {}, sessions: [], examDrafts: {}, examPractice: {}, summaryCompleted: {}, summaryUnderlines: {}
   };
 }
 

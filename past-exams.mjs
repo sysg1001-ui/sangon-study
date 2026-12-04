@@ -1,5 +1,6 @@
 import { exams } from './past-exam-data.mjs';
 import { recordAnswer } from './study-state.mjs';
+import { activatePractice, practicePage } from './past-practice.mjs';
 
 const labels = { '11': '1차 1교시', '21': '2차 1교시', '22': '2차 2교시' };
 const scopes = {
@@ -45,26 +46,42 @@ export const answerLabel = question => question.answers?.length === 5 ? '전원 
 const stateFor = (state, id) => state.examDrafts[id] ??= { selected: {}, page: 1, block: 0, result: null };
 const cache = new Map();
 
+function readPaper(book) {
+  if (!cache.has(book.id)) {
+    const url = new URL(`./exam-assets/${book.id}.json`, import.meta.url);
+    if (book.exam.year === 2026) url.searchParams.set('v', '2');
+    if (cache.size >= 3) cache.delete(cache.keys().next().value);
+    cache.set(book.id, fetch(url).then(response => {
+      if (!response.ok) throw new Error('문제지 파일을 열 수 없습니다.');
+      return response.json();
+    }).catch(error => {
+      cache.delete(book.id);
+      throw error;
+    }));
+  }
+  return cache.get(book.id);
+}
+
 export function pastPage(id, number, state, heading, subjects) {
   const book = books.get(id);
   if (!book) {
     return `${heading('기출문제', '2017~2026년 큐넷 공식 기출 · 최신 회차부터')}
-    <p class="past-intro">원본 문제지를 보며 답안을 입력하고, 해당 회차의 최종정답으로 채점하세요. 법령 문제는 응시 당시 기준이며 개별 법령 변경 여부는 표시하지 않습니다.</p>
+    <p class="past-intro">회차와 교시를 고르고 한 문제씩 풀어 보세요. 법령 문제는 응시 당시 기준이며, 해당 회차의 최종정답으로 채점합니다.</p>
     <div class="past-list">${exams.map(exam => `<section class="panel past-year">
       <div class="section-heading"><h2>${exam.year}년 제${exam.year - 1989}회</h2><span class="tag mint">공식 기출${exam.year <= 2021 ? ' · A형' : ''}</span></div>
       <div class="past-books">${Object.keys(labels).map(slot => `<a class="button secondary" href="${routeFor(books.get(`${exam.year}-${slot}`))}">${labels[slot]} · ${slot === '22' ? 40 : 80}문항 풀기</a>`).join('')}</div>
       <div class="sources">${link(source(exam.paper, 'cst00309'), '큐넷 문제지')}${link(source(exam.key, 'cst00310'), '큐넷 최종정답')}</div></section>`).join('')}</div>
-    <p class="past-credit">출처 한국산업인력공단 큐넷 · 공공누리 제1유형 · 문제지는 화면 열람용 이미지로 변환했습니다.</p>`;
+    <p class="past-credit">출처 한국산업인력공단 큐넷 · 공공누리 제1유형 · 원본 문제를 온라인 풀이 형식으로 옮겼습니다.</p>`;
   }
+  if (number !== 'paper') return practicePage(book, number, state, heading, subjects);
   const draft = stateFor(state, id);
-  const focusQuestion = book.questions[Number(number) - 1];
-  const block = focusQuestion ? Math.floor((focusQuestion.number - 1) / 16) : draft.block;
-  const result = focusQuestion ? null : draft.result;
+  const block = draft.block;
+  const result = draft.result;
   const selected = draft.selected;
-  const rows = focusQuestion ? [focusQuestion] : book.questions.slice(block * 16, block * 16 + 16);
+  const rows = book.questions.slice(block * 16, block * 16 + 16);
   const attempted = Object.keys(selected).length;
   return `<p class="back"><a href="#past">‹ 전체 기출문제</a></p>
-    ${heading(book.title, focusQuestion ? `오답 복습 · ${focusQuestion.number}번` : `답안 입력 ${attempted} / ${book.questions.length}문항`, `<div class="sources">${link(source(book.exam.paper, 'cst00309'), '큐넷 원본')}${link(source(book.exam.key, 'cst00310'), '최종정답 출처')}</div>`)}
+    ${heading(book.title, `답안 입력 ${attempted} / ${book.questions.length}문항`, `<div class="actions"><a class="button secondary" href="${routeFor(book)}">한 문제씩 풀기</a>${link(source(book.exam.paper, 'cst00309'), '큐넷 원본')}${link(source(book.exam.key, 'cst00310'), '최종정답 출처')}</div>`)}
     ${result ? `<section class="panel past-result"><h2>${result.correct}문항 정답 · ${result.answered - result.correct}문항 오답</h2>
     <p>응답 ${result.answered}개 중 정답률 ${Math.round(result.correct / result.answered * 100)}% · 미응답 ${book.questions.length - result.answered}개</p>
     <div class="actions"><button class="button secondary" data-past-reset>새로 풀기</button><a href="#review">오답노트 열기</a></div></section>` : ''}
@@ -74,15 +91,15 @@ export function pastPage(id, number, state, heading, subjects) {
       <div class="past-viewer" data-past-viewer data-book="${book.id}"><p role="status">문제지를 불러오는 중입니다.</p></div>
     </section>
     <section class="panel past-answer" id="past-answers" tabindex="-1">
-      <div class="section-heading"><h2>${focusQuestion ? '오답 다시 풀기' : '답안지'}</h2><a href="#" data-past-back>문제지로</a></div>
-      ${focusQuestion ? '' : `<div class="past-blocks" aria-label="답안 문항 범위">${Array.from({length:Math.ceil(book.questions.length / 16)}, (_, index) => `<button class="button secondary" data-past-block="${index}" aria-pressed="${block === index}">${index * 16 + 1}–${Math.min(book.questions.length, (index + 1) * 16)}</button>`).join('')}</div>`}
+      <div class="section-heading"><h2>답안지</h2><a href="#" data-past-back>문제지로</a></div>
+      <div class="past-blocks" aria-label="답안 문항 범위">${Array.from({length:Math.ceil(book.questions.length / 16)}, (_, index) => `<button class="button secondary" data-past-block="${index}" aria-pressed="${block === index}">${index * 16 + 1}–${Math.min(book.questions.length, (index + 1) * 16)}</button>`).join('')}</div>
       <form data-past-form>
       ${rows.map(question => `<fieldset class="past-row" ${result ? 'disabled' : ''}>
         <legend>${question.number}번 <small>${subjects.get(question.subject).short}</small></legend>
-        <div class="past-choices">${options.map((option, index) => `<label><input type="radio" name="q-${question.number}" value="${index}" ${!focusQuestion && selected[question.number] === index ? 'checked' : ''} ${focusQuestion ? 'required' : ''}><span>${option}</span></label>`).join('')}</div>
+        <div class="past-choices">${options.map((option, index) => `<label><input type="radio" name="q-${question.number}" value="${index}" ${selected[question.number] === index ? 'checked' : ''}><span>${option}</span></label>`).join('')}</div>
         ${result && selected[question.number] !== undefined ? `<p class="muted">${question.answers.includes(selected[question.number]) ? '정답' : '오답'} · 공식 정답 ${answerLabel(question)}</p>` : ''}
       </fieldset>`).join('')}
-      ${result ? '' : `<button class="button" type="submit">${focusQuestion ? '이 문항 채점' : '입력한 답안 채점'}</button>`}
+      ${result ? '' : '<button class="button" type="submit">입력한 답안 채점</button>'}
       <p class="muted" data-past-status role="status"></p>
       </form>
     </section></div>
@@ -90,31 +107,23 @@ export function pastPage(id, number, state, heading, subjects) {
 }
 
 export function pastControls(main, state, save, render) {
+  const [, id] = location.hash.slice(1).split('/');
+  if (main.querySelector('[data-practice-book]')) {
+    const book = books.get(id);
+    activatePractice(main, book, state, save, () => readPaper(book));
+    return;
+  }
   const viewer = main.querySelector('[data-past-viewer]');
   if (!viewer) return;
   const book = books.get(viewer.dataset.book);
   const draft = stateFor(state, book.id);
-  const [, , number] = location.hash.slice(1).split('/');
-  const focusQuestion = book.questions[Number(number) - 1];
   const answerPanel = main.querySelector('#past-answers');
   const form = main.querySelector('[data-past-form]');
   const status = main.querySelector('[data-past-status]');
   const refreshCount = () => {
     main.querySelector('.page-heading p').textContent = `답안 입력 ${Object.keys(draft.selected).length} / ${book.questions.length}문항`;
   };
-  const pagesUrl = new URL(`./exam-assets/${book.id}.json`, import.meta.url);
-  if (book.exam.year === 2026) pagesUrl.searchParams.set('v', '2');
-  if (!cache.has(book.id)) {
-    if (cache.size >= 3) cache.delete(cache.keys().next().value);
-    cache.set(book.id, fetch(pagesUrl).then(response => {
-      if (!response.ok) throw new Error('문제지 파일을 열 수 없습니다.');
-      return response.json();
-    }).catch(error => {
-      cache.delete(book.id);
-      throw error;
-    }));
-  }
-  cache.get(book.id).then(pages => {
+  readPaper(book).then(pages => {
     if (!viewer.isConnected) return;
     const print = main.querySelector('[data-past-print]');
     print.disabled = false;
@@ -228,21 +237,12 @@ export function pastControls(main, state, save, render) {
     render(true);
   });
   form.addEventListener('change', event => {
-    if (focusQuestion) return;
     draft.selected[event.target.name.slice(2)] = Number(event.target.value);
     save();
     refreshCount();
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
-    if (focusQuestion) {
-      const picked = Number(new FormData(form).get(`q-${focusQuestion.number}`));
-      const correct = recordAnswer(state, focusQuestion, picked);
-      save();
-      status.textContent = `${correct ? '정답입니다' : '오답입니다'} · 공식 정답 ${answerLabel(focusQuestion)}`;
-      for (const control of form.elements) control.disabled = true;
-      return;
-    }
     if (draft.result) return;
     const entries = Object.entries(draft.selected);
     if (!entries.length) {
